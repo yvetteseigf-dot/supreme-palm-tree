@@ -1,0 +1,71 @@
+
+name: Build TG Client
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build TG Client
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Extract Project ZIPs
+        shell: bash
+        run: |
+          mkdir -p extracted
+          find . -maxdepth 2 -type f -name "*.zip" \
+            -not -path "./.git/*" \
+            -exec unzip -oq {} -d extracted \;
+
+      - name: Find Gradle Project
+        shell: bash
+        run: |
+          PROJECT_DIR=$(find . -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path "./.git/*" \
+            -printf '%h\n' | head -n 1)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Gradle project not found!"
+            find . -maxdepth 5 -type f
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found project: $PROJECT_DIR"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11'
+
+      - name: Build TG Client
+        run: gradle -p "$PROJECT_DIR" build --no-daemon --stacktrace
+
+      - name: Show JAR Files
+        if: success()
+        run: find "$PROJECT_DIR/build/libs" -type f -name "*.jar"
+
+      - name: Upload TG Client
+        uses: actions/upload-artifact@v4
+        with:
+          name: TGClient-Fabric-1.21.4
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 7
